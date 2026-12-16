@@ -1,0 +1,2 @@
+Stockfish 19 lite (single-threaded WebAssembly build), GPL v3 (see COPYING.txt).
+Source: https://github.com/official-stockfish/Stockfish and https://github.com/nmrugg/stockfish.js

@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<base href="/postmortem/">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Postmortem</title>
+<link rel="icon" href="static/icon.svg">
+<link rel="preload" href="static/fonts/bricolage-grotesque.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="static/style.css">
+</head>
+<body>
+<header class="top">
+  <a class="brand" href="./" data-go><img src="static/icon.svg" alt="" width="24" height="24">Postmortem</a>
+  <nav>
+    <a href="./" data-go data-nav="home">Games</a>
+    <a href="explore" data-go data-nav="explore">Explorer</a>
+  </nav>
+  <button class="icon-btn" id="open-settings" aria-label="Settings"></button>
+</header>
+
+<main id="home" hidden>
+  <section class="intro">
+    <h1>Find the move that decided your game.</h1>
+    <form id="open-form">
+      <label for="open-input">Game link, PGN or chess.com username</label>
+      <div class="field">
+        <textarea id="open-input" rows="1" spellcheck="false" autocomplete="off" placeholder="chess.com/game/live/…"></textarea>
+        <button class="primary">Open</button>
+      </div>
+      <p class="problem" id="open-problem" role="alert" hidden></p>
+    </form>
+    <div class="trick">
+      <div class="address"><b id="prefix"></b><span>https://www.chess.com/game/live/…</span></div>
+      <p>On a game page, type <b id="prefix-text"></b> in front of the link and press Enter. Or drag this button to your bookmarks bar and click it on any game: <a id="bookmarklet" class="marklet" draggable="true">Review game</a></p>
+    </div>
+  </section>
+  <section class="showcase" aria-label="Sample game">
+    <div id="demo-board"></div>
+    <div class="demo-text"><p><b>Byrne vs Fischer, 1956</b><br><span>The Game of the Century</span></p><button class="quiet" id="demo-open">Review it</button></div>
+  </section>
+  <section class="best" id="best" hidden></section>
+  <section class="games" id="games" hidden>
+    <div class="games-head"><h2 id="games-title"></h2><button class="quiet" id="change-user">Change player</button></div>
+    <div id="games-list"></div>
+    <button class="quiet wide" id="games-more" hidden>Show older games</button>
+  </section>
+</main>
+
+<main id="review" hidden>
+  <section class="table">
+    <div class="player" id="player-top"></div>
+    <div class="evalbar" id="evalbar" role="img"><div class="fill"></div><span></span></div>
+    <div id="board"></div>
+    <div class="player" id="player-bottom"></div>
+  </section>
+  <aside class="panel">
+    <div class="tabs" role="tablist">
+      <button role="tab" data-tab="report">Report</button>
+      <button role="tab" data-tab="moves">Moves</button>
+      <button role="tab" data-tab="explorer">Explorer</button>
+    </div>
+    <div class="progress" id="progress" hidden><div></div><span></span></div>
+    <div class="body" id="panel-body">
+      <div id="coach"></div>
+      <div id="graph" class="graph"></div>
+      <div id="tab-report"></div>
+      <div id="tab-moves"><div id="lines"></div><div id="movelist"></div></div>
+      <div id="tab-explorer"></div>
+    </div>
+    <div class="controls">
+      <button data-act="first" aria-label="First move"></button>
+      <button data-act="prev" aria-label="Previous move"></button>
+      <button data-act="play" aria-label="Play through"></button>
+      <button data-act="next" aria-label="Next move"></button>
+      <button data-act="last" aria-label="Last move"></button>
+      <button data-act="flip" aria-label="Flip board"></button>
+    </div>
+  </aside>
+</main>
+
+<main id="status" hidden><div class="status-box"></div></main>
+
+<dialog id="settings"></dialog>
+<script type="module" src="static/js/app.js"></script>
+</body>
+</html>
