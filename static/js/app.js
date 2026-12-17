@@ -751,7 +751,7 @@ let explorerToken = 0;
 const short = n => n >= 1e6 ? (n / 1e6).toFixed(1) + 'M' : n >= 1e4 ? Math.round(n / 1e3) + 'k' : n.toLocaleString('en');
 function resultBar(m) {
   const part = (n, c) => { const p = n / total(m) * 100; return n ? `<span class="${c}" style="width:${p}%">${p >= 14 ? Math.round(p) + '%' : ''}</span>` : ''; };
-  return `<div class="wdl" title="White wins ${m.white}, draws ${m.draws}, Black wins ${m.black}">${part(m.white, 'w')}${part(m.draws, 'd')}${part(m.black, 'b')}</div>`;
+  return `<div class="wdl" title="White wins ${+m.white}, draws ${+m.draws}, Black wins ${+m.black}">${part(m.white, 'w')}${part(m.draws, 'd')}${part(m.black, 'b')}</div>`;
 }
 
 function drawExplorer() {

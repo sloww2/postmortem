@@ -7,11 +7,16 @@ const USERNAME = /^[A-Za-z0-9_-]{2,40}$/;
 
 // The strong engine is the desktop app's Stockfish 19 (same loader file, byte for byte).
 // Its 99 MB network file is too big for free hosts, so it comes from npm through unpkg and the browser keeps it.
-// (pm:test-strong lets a local test server stand in for unpkg.)
+// (pm:test-strong lets a local test server stand in for unpkg. The fingerprint check below still applies.)
 const testUrl = () => { try { return localStorage.getItem('pm:test-strong'); } catch { return null; } };
-export const STRONG = testUrl() || 'https://unpkg.com/stockfish@19.0.2/bin/stockfish-19-single.wasm';
+const STRONG = testUrl() || 'https://unpkg.com/stockfish@19.0.2/bin/stockfish-19-single.wasm';
+// SHA-256 of that file, the same as the desktop app's copy and unpkg's listing: a changed file is refused.
+const FINGERPRINT = '991bede2f253ebb08ff01fcc48270f4b9c8e66b12d5bd5f8d6f52eb3e3b3a740';
+let verified = '';
+// The engines load the checked bytes from this blob: URL, never the network copy.
+export const strongWasm = () => verified;
 
-// Downloads it once before any engine starts, so the workers all read it from the browser's cache.
+// Downloads and checks it once before any engine starts.
 export async function prepareEngine() {
   if (settings.engine === 'lite') return;
   const bar = document.createElement('div');
@@ -23,13 +28,19 @@ export async function prepareEngine() {
     const response = await fetch(STRONG);
     if (!response.ok) throw new Error(response.status);
     const size = +response.headers.get('Content-Length') || 99169054, reader = response.body.getReader();
+    const parts = [];
     let got = 0, shown = 0;
     for (;;) {
       const { done, value } = await reader.read();
       if (done) break;
+      parts.push(value);
       got += value.length;
       if (got - shown > 2e6) { shown = got; bar.textContent = `Downloading the strong engine (only once): ${Math.round(got / 1e6)} of ${Math.round(size / 1e6)} MB`; }
     }
+    const blob = new Blob(parts, { type: 'application/wasm' });
+    const hash = new Uint8Array(await crypto.subtle.digest('SHA-256', await blob.arrayBuffer()));
+    if ([...hash].map(b => b.toString(16).padStart(2, '0')).join('') !== FINGERPRINT) throw new Error('changed file');
+    verified = URL.createObjectURL(blob);
     bar.remove();
   } catch {
     saveSettings({ engine: 'lite' });

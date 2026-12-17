@@ -1,10 +1,10 @@
 // Runs Stockfish: the Windows build through the local server, or a copy in web workers as a backup.
 // Scores are always from White's point of view: {cp} or {mate} (mate > 0: White mates).
 import { Chess } from '../vendor/chess.js';
-import { STRONG, prepareEngine } from './web.js';
+import { strongWasm, prepareEngine } from './web.js';
 
 const BUILDS = {
-  full: 'static/engine/stockfish-19-single.js#' + encodeURIComponent(STRONG),
+  get full() { return 'static/engine/stockfish-19-single.js#' + encodeURIComponent(strongWasm()); },
   lite: 'static/engine/stockfish-19-lite-single.js',
 };
 
