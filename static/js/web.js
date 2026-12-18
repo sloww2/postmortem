@@ -116,7 +116,7 @@ async function game(q) {
       if (g.url.split('/').pop() === id || g.uuid === id) return { source: 'chess.com', ...g };
     }
   }
-  throw fail('not_in_archive', `${user} has no finished game with that link. chess.com hides games until they end, so a game in progress can't be watched live.`);
+  throw fail('not_in_archive', `${user} has no finished game with that link. chess.com only shares games once they're over, so a game in progress can't be watched live (Lichess games can).`);
 }
 
 async function games(q) {
