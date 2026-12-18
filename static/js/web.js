@@ -56,7 +56,7 @@ async function get(url, { pgn = false, ttl = 60 } = {}) {
   if (hit && hit.until > Date.now()) return hit.body;
   const host = new URL(url).hostname;
   let response;
-  try { response = await fetch(url, pgn ? { headers: { Accept: 'application/x-chess-pgn' } } : {}); }
+  try { response = await fetch(url, { ...(pgn ? { headers: { Accept: 'application/x-chess-pgn' } } : {}), ...(ttl <= 2 ? { cache: 'no-store' } : {}) }); }
   catch { throw fail('offline', `Couldn't reach ${host}. Check your internet connection.`); }
   if (response.status === 404) throw fail('not_found', `${host} has nothing at that address.`);
   if (response.status === 429) throw fail('busy', `${host} is asking us to slow down. Wait a minute and try again.`);
@@ -99,7 +99,7 @@ async function game(q) {
   const link = q.url || '';
   const lichess = link.match(/lichess\.org\/(?:game\/export\/)?([A-Za-z0-9]{8})/);
   if (lichess) {
-    const pgn = await get(`https://lichess.org/game/export/${lichess[1]}?evals=false&clocks=true`, { pgn: true, ttl: 3600 });
+    const pgn = await get(`https://lichess.org/game/export/${lichess[1]}?evals=false&clocks=true`, { pgn: true, ttl: q.live ? 2 : 30 });
     return { source: 'lichess', url: `https://lichess.org/${lichess[1]}`, pgn };
   }
   if (!link.includes('chess.com')) throw fail('bad_link', "That isn't a chess.com or Lichess game link.");
@@ -116,7 +116,7 @@ async function game(q) {
       if (g.url.split('/').pop() === id || g.uuid === id) return { source: 'chess.com', ...g };
     }
   }
-  throw fail('not_in_archive', `${user} has no game with that link in their last three years.`);
+  throw fail('not_in_archive', `${user} has no finished game with that link. chess.com hides games until they end, so a game in progress can't be watched live.`);
 }
 
 async function games(q) {
@@ -152,7 +152,14 @@ export function saveBest(data) {
   catch { throw new Error("The search couldn't be saved in this browser."); }
 }
 
-const ROUTES = { '/api/game': game, '/api/games': games, '/api/masters': masters, '/api/master-game': masterGame, '/api/best': best };
+async function tv() {
+  const channels = await get('https://lichess.org/api/tv/channels', { ttl: 10 });
+  const games = Object.entries(channels).filter(([name]) => ['best', 'bullet', 'blitz', 'rapid', 'classical'].includes(name.toLowerCase()))
+    .map(([channel, c]) => ({ channel, id: c.gameId, name: c.user.name, rating: c.rating }));
+  return { games: games.sort((a, b) => (b.rating || 0) - (a.rating || 0)) };
+}
+
+const ROUTES = { '/api/tv': tv, '/api/game': game, '/api/games': games, '/api/masters': masters, '/api/master-game': masterGame, '/api/best': best };
 export async function api(path, params = {}) {
   const run = ROUTES[path];
   if (!run) throw fail('missing', 'That part of Postmortem only works in the desktop version.');

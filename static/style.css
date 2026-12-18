@@ -184,7 +184,13 @@ a { color: inherit; }
 .say { display: flex; gap: 12px; align-items: flex-start; min-height: 48px; }
 .say > div { flex: 1; } .say .badge { flex: none; margin-top: -1px; }
 .say b { font-size: 17px; font-weight: 650; line-height: 1.3; } .say p { color: var(--soft); }
-.say-actions { display: flex; gap: 8px; margin-top: 10px; }
+.say-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+#coach .why { margin-top: 12px; padding: 10px 13px; border-radius: 10px; border-left: 3px solid var(--tint); background: var(--raised); }
+.why b { font-weight: 650; } .why p { color: var(--soft); }
+.why .why-line { color: var(--text); margin-top: 4px; font-weight: 550; } .why-line i { font-style: normal; color: #83958a; margin-right: 2px; }
+.final.live { color: var(--text); } .final.live i { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--c-blunder); margin-right: 7px; vertical-align: 1px; animation: pulse 1.6s infinite; }
+@keyframes pulse { 50% { opacity: .3; } }
+.trick .watch { margin-bottom: 14px; } .watch .quiet { margin-left: 6px; padding: 4px 12px; }
 #coach .chance { display: flex; gap: 12px; margin-top: 12px; padding: 11px 13px; border-radius: 10px; background: #0e2a27; } .chance .badge { flex: none; }
 .chance b { font-weight: 650; } .chance p { color: #b5d6cf; }
 .opening-name { margin-top: 10px; color: var(--soft); font-size: 14px; } .opening-name span, .named span { color: #d3b088; font-weight: 600; }

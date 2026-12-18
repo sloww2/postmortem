@@ -85,7 +85,11 @@ async function openLink(path, params) {
     const game = await api(path, params);
     if (token !== gameToken) return;
     if (game.rules && game.rules !== 'chess') throw new Error('This game uses variant rules. Only standard chess can be reviewed.');
-    openPgn(game.pgn, game);
+    const ongoing = game.source === 'lichess' && /\[Result "\*"\]/.test(game.pgn);
+    const me = settings.user.toLowerCase();
+    if (ongoing && me && [...game.pgn.matchAll(/\[(?:White|Black) "([^"]*)"\]/g)].some(m => m[1].toLowerCase() === me))
+      throw new Error("You're playing in this game. Postmortem won't analyse it until it's over.");
+    openPgn(game.pgn, { ...game, live: ongoing });
   } catch (error) {
     if (token !== gameToken) return;
     if (['need_user', 'not_in_archive', 'no_user', 'bad_user'].includes(error.code)) return askPlayer(params, error);
@@ -122,6 +126,15 @@ function showHome() {
   startDemo();
   if (settings.user) showPlayer(settings.user); else $('games').hidden = $('best').hidden = true;
 }
+$('watch-tv').onclick = async () => {
+  $('open-problem').hidden = true;
+  try {
+    const { games } = await api('/api/tv');
+    const pick = ['rapid', 'blitz', 'best'].map(c => games.find(g => g.channel.toLowerCase() === c)).find(Boolean) || games[0];
+    if (!pick) throw new Error('Lichess has no game on right now.');
+    go('review?' + reviewQuery('https://lichess.org/' + pick.id));
+  } catch (error) { problem(error.message); }
+};
 $('bookmarklet').onclick = e => { e.preventDefault(); problem('Drag that button up to your bookmarks bar. Press Ctrl+Shift+B if the bar is hidden.'); };
 
 function problem(text) { $('open-problem').textContent = text; $('open-problem').hidden = false; }
@@ -281,23 +294,24 @@ function openPgn(pgn, info = {}) {
   let game;
   try { game = readPgn(pgn); }
   catch { return status(`<h2>Couldn't read this game</h2><p>The moves don't follow standard chess rules.</p>${homeLink}`); }
-  if (game.main.length < 2) return status(`<h2>No moves to review</h2><p>This game ended before anyone moved.</p>${homeLink}`);
+  if (game.main.length < 2 && !info.live) return status(`<h2>No moves to review</h2><p>This game ended before anyone moved.</p>${homeLink}`);
   const h = game.headers;
   const rating = v => /^\d+$/.test(v) && +v > 0 ? +v : null;
   Object.assign(S, {
-    root: game.root, main: game.main, cur: game.main.at(-1), tab: 'report', report: null,
+    root: game.root, main: game.main, cur: game.main.at(-1), tab: info.live ? 'moves' : 'report', report: null,
     game: {
       white: { name: h.White || 'White', rating: rating(h.WhiteElo) }, black: { name: h.Black || 'Black', rating: rating(h.BlackElo) },
-      result: h.Result || '*', ending: h.Termination || '', source: info.source, official: info.accuracies,
+      result: h.Result || '*', ending: h.Termination || '', source: info.source, official: info.accuracies, live: !!info.live,
     },
   });
   const me = settings.user.toLowerCase();
   board.setFlipped(!!info.sample || (!!me && S.game.black.name.toLowerCase() === me));
   S.side = board.flipped ? 'b' : 'w';
-  document.title = `${S.game.white.name} vs ${S.game.black.name} · Postmortem`;
+  document.title = `${S.game.live ? '● ' : ''}${S.game.white.name} vs ${S.game.black.name} · Postmortem`;
   show('review');
   render();
   review();
+  if (info.live) watch(info.url);
 }
 
 function startExplorer() {
@@ -358,6 +372,46 @@ function finishReview() {
   think();
 }
 
+// ---------- following a game that is still being played ----------
+
+const sleep = ms => new Promise(done => setTimeout(done, ms));
+async function watch(url) {
+  const token = gameToken;
+  let wait = 2000;
+  for (;;) {
+    await sleep(wait);
+    if (token !== gameToken) return;
+    let game;
+    try { game = await api('/api/game', { url, live: 1 }); wait = 2000; }
+    catch (error) { wait = error.code === 'busy' ? 60000 : 6000; continue; }
+    if (token !== gameToken) return;
+    let fresh;
+    try { fresh = readPgn(game.pgn); } catch { continue; }
+    const end = S.main.at(-1), following = S.cur === end && !S.retry && !S.playing;
+    for (const played of fresh.main.slice(S.main.length)) {
+      // A move you tried yourself may turn out to be the one played.
+      const node = addMove(S.main.at(-1), played.move, true);
+      node.main = true;
+      if (played.clock !== undefined) node.clock = played.clock;
+      S.main.push(node);
+    }
+    const over = fresh.headers.Result && fresh.headers.Result !== '*';
+    if (over) Object.assign(S.game, { result: fresh.headers.Result, ending: fresh.headers.Termination || '', live: false });
+    if (S.main.at(-1) !== end) {
+      if (following) select(S.main.at(-1));
+      else { drawMoves(); drawControls(); drawGraph(); }
+    }
+    if (over) {
+      // Now the whole game can get a full review and report.
+      document.title = `${S.game.white.name} vs ${S.game.black.name} · Postmortem`;
+      pool?.quit(); pool = null;
+      gameToken++;
+      render();
+      return review();
+    }
+  }
+}
+
 // ---------- live analysis of the position on the board ----------
 
 async function think() {
@@ -386,7 +440,10 @@ async function think() {
       node.live = lines.map(l => ({ ...l }));
       drawEval(); drawLines(); drawBoard();
     } });
-    if (cancelled()) return;
+    if (cancelled()) {
+      if (node.live?.[0]?.depth >= 12) node.eval ||= { lines: node.live };
+      return;
+    }
     node.live = result.lines;
     node.eval ||= { lines: result.lines };
     drawEval(); drawLines(); drawBoard();
@@ -501,7 +558,7 @@ function drawBoard() {
   if (S.hover) arrows.push({ ...uciToMove(S.hover), color: 'var(--mark)' });
   else if (settings.arrows && !S.retry) {
     // After a weak move, show what should have been played. Otherwise show the engine's idea for the next move.
-    const weak = node.rating && BAD.has(node.rating.cls);
+    const weak = notBest(node);
     const uci = bestLines(node)[0]?.pv[0];
     if (node.missed) arrows.push({ ...uciToMove(node.missed.uci), color: 'var(--c-brilliant)' });
     else if (weak) arrows.push({ ...uciToMove(node.rating.best), color: 'var(--c-best)' });
@@ -522,6 +579,65 @@ function drawEval() {
     : score.mate !== undefined ? 'M' + Math.abs(score.mate) : Math.abs(score.cp / 100).toFixed(1);
   label.className = white >= 0.5 ? 'white' : 'black';
   el.setAttribute('aria-label', 'Evaluation ' + (score ? scoreText(score) : 'pending'));
+}
+
+// Any move that wasn't the engine's choice, when knowing the better one is useful.
+const notBest = node => node.rating && !node.rating.isBest && node.rating.best && !['book', 'forced', 'brilliant'].includes(node.rating.cls);
+
+// The engine's answer to a weak move, cut where the material settles, and what it costs.
+const AMOUNT = { 1: 'a pawn', 2: 'two pawns', 3: 'a piece', 9: 'the queen' };
+function materialFor(fen, color) {
+  let sum = 0;
+  for (const c of fen.split(' ')[0]) {
+    const worth = WORTH[c.toLowerCase()];
+    if (worth) sum += (c === c.toUpperCase()) === (color === 'w') ? worth : -worth;
+  }
+  return sum;
+}
+function punishment(node) {
+  const line = node.eval?.lines[0], color = node.move.color;
+  if (!line?.pv.length) return null;
+  const side = color === 'w' ? 'White' : 'Black', foe = color === 'w' ? 'Black' : 'White';
+  const chess = new Chess(node.fen), steps = [], start = materialFor(node.parent.fen, color);
+  for (const uci of line.pv.slice(0, 10)) {
+    let move;
+    try { move = chess.move(uciToMove(uci)); } catch { break; }
+    steps.push({ uci, san: move.san, sharp: !!move.captured || /[+#]/.test(move.san), material: materialFor(move.after, color) });
+  }
+  if (!steps.length) return null;
+  const mated = line.mate !== undefined && line.mate !== 0 && (line.mate > 0) !== (color === 'w');
+  // Stop at the first calm moment after material is gone: no capture or check comes next.
+  const calm = steps.findIndex((s, i) => i >= 1 && s.material < start && !steps[i + 1]?.sharp);
+  const lost = calm >= 0 ? start - steps[calm].material : 0;
+  let end = steps.length, text;
+  if (mated) text = `It allows ${foe} to force mate in ${Math.abs(line.mate)}:`;
+  else if (lost > 0) {
+    end = calm + 1;
+    text = `${side} loses ${AMOUNT[lost] || `${lost} points of material`}. ${foe}'s best answer:`;
+  } else {
+    end = Math.min(4, steps.length);
+    const before = node.parent.eval?.lines[0];
+    text = `No material is lost, but ${side}'s position gets worse${before ? `: ${scoreText(before)} before the move, ${scoreText(line)} after` : ''}. Best play from here:`;
+  }
+  const shown = steps.slice(0, end);
+  let ply = node.ply;
+  const moves = shown.map((s, j) => {
+    const number = ply % 2 === 0 ? `${ply / 2 + 1}.` : j === 0 ? `${(ply + 1) / 2}…` : '';
+    ply++;
+    return `${number ? `<i>${number}</i>` : ''}${esc(s.san)}`;
+  }).join(' ');
+  return { text, moves, pv: shown.map(s => s.uci) };
+}
+function showWhy(node) {
+  const why = punishment(node);
+  if (!why) return;
+  const { last } = playLine(node, why.pv), steps = [];
+  for (let n = last; n && n !== node; n = n.parent) steps.unshift(n);
+  stopPlay();
+  select(steps[0]);
+  let i = 1;
+  S.playing = setInterval(() => i < steps.length && S.cur === steps[i - 1] ? select(steps[i++]) : stopPlay(), 1300);
+  drawControls();
 }
 
 const START_COUNT = { p: 8, n: 2, b: 2, r: 2, q: 1 }, WORTH = { p: 1, n: 3, b: 3, r: 5, q: 9 };
@@ -589,9 +705,14 @@ function sayMove() {
   const praise = S.praise?.node === node ? S.praise.text : '';
   const head = r ? `${badge(r.cls, 28)}<div><b>${numberOf(node)} ${esc(node.move.san)} ${CLASSES[r.cls].phrase}</b><p>${esc(praise || explain(node, node.parent.move ? node.parent : null))}</p></div>`
     : `<div><b>${numberOf(node)} ${esc(node.move.san)}</b><p>${pool ? 'Waiting for the review to finish.' : 'Checking this move…'}</p></div>`;
+  const why = r && !praise && ['inaccuracy', 'mistake', 'blunder'].includes(r.cls) ? punishment(node) : null;
+  const actions = !r ? [] : node.missed ? [['best', 'Show the brilliant'], ['retry', 'Try it yourself']]
+    : BAD.has(r.cls) ? [...(why ? [['why', 'Show why']] : []), ['best', 'Play the best line'], ['retry', 'Try it yourself']]
+    : notBest(node) ? [['best', 'Show the best move']] : [];
   el.innerHTML = `<div class="say">${head}${score ? `<span class="pill ${winChance(score) >= .5 ? 'white' : 'black'}">${scoreText(score)}</span>` : ''}</div>
+    ${why ? `<div class="why" style="--tint:var(--c-${r.cls})"><b>Why it's ${r.cls === 'inaccuracy' ? 'an' : 'a'} ${r.cls}</b><p>${esc(why.text)}</p><p class="why-line">${why.moves}</p></div>` : ''}
     ${node.missed ? `<div class="chance">${chanceBadge(28)}<div><b>You could have been brilliant</b><p>${esc(node.missed.text)}</p></div></div>` : ''}
-    ${r && (node.missed || BAD.has(r.cls)) ? '<div class="say-actions"><button class="quiet" data-say="best">' + (node.missed ? 'Show the brilliant' : 'Play the best line') + '</button><button class="quiet" data-say="retry">Try it yourself</button></div>' : ''}${name}`;
+    ${actions.length ? `<div class="say-actions">${actions.map(([say, label]) => `<button class="quiet" data-say="${say}">${label}</button>`).join('')}</div>` : ''}${name}`;
 }
 // The line to show instead of a move: the brilliant if there was one, otherwise the engine's first choice.
 const bestFor = node => playLine(node.parent, node.parent.eval.lines[node.missed?.line || 0].pv.slice(0, 7)).first;
@@ -599,6 +720,7 @@ $('coach').onclick = e => {
   const name = e.target.closest('[data-say]')?.dataset.say;
   if (name === 'best') select(bestFor(S.cur));
   if (name === 'retry') startRetry(S.cur);
+  if (name === 'why') showWhy(S.cur);
   if (name === 'reveal') { const { node } = S.retry; S.retry = null; select(bestFor(node)); }
   if (name === 'quit-retry') { const { node } = S.retry; S.retry = null; select(node, { sound: false }); }
 };
@@ -661,7 +783,8 @@ function drawMoves() {
     node = child;
   }
   if (open) html += '</div>';
-  if (S.game && S.game.result !== '*') html += `<p class="final">${esc(S.game.result.replace('1/2-1/2', '½–½').replace('-', '–'))}${S.game.ending ? ` · ${esc(S.game.ending)}` : ''}</p>`;
+  if (S.game?.live) html += '<p class="final live"><i></i>Live. New moves show up by themselves.</p>';
+  else if (S.game && S.game.result !== '*') html += `<p class="final">${esc(S.game.result.replace('1/2-1/2', '½–½').replace('-', '–'))}${S.game.ending ? ` · ${esc(S.game.ending)}` : ''}</p>`;
   $('movelist').innerHTML = html || '<p class="note">Moves you play show up here.</p>';
   const on = $('movelist').querySelector('.on'), list = $('movelist');
   if (S.tab !== 'moves' || !on || innerWidth <= 980) return;
